@@ -8,7 +8,7 @@
     <!-- 日志总大小限制 -->
     <property name="LOG_TOTAL_SIZE_CAP" value="3GB"/>
     <!-- 日志存储路径 -->
-    <property name="LOG_PATH" value="./logs"/>
+    <property name="LOG_PATH" value="../logs"/>
     <!-- 应用名称 -->
     <property name="APP_NAME" value="oggstatusmonitor"/>
 
