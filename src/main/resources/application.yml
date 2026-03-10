@@ -1,0 +1,60 @@
+server:
+  port: 8080
+spring:
+  datasource:
+    url: jdbc:oracle:thin:@10.0.10.153:1521/odspdb
+    username: ogg
+    password: ogg
+    driver-class-name: oracle.jdbc.OracleDriver
+    hikari:
+        pool-name: OracleHikariPool
+        connection-timeout: 30000
+        idle-timeout: 60000
+        max-lifetime: 1800000
+        maximum-pool-size: 10
+        min-idle: 5
+        connection-test-query: select 1 from dual
+        # 开启连接测试
+        validation-timeout: 3000
+        # 最大生命周期必须大于 idle-timeout
+        keepalive-time: 300000  # 5 分钟保活一次
+mybatis-plus:
+  configuration:
+    jdbc-type-for-null: NULL
+  #  log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+      # 禁止全表更新/删除
+    logic-delete-field: flag
+    check-sql: true # 开启 SQL 检查，防止全表更新
+  global-config:
+    db-config:
+        # 指定数据库类型为ORACLE
+      db-type: ORACLE
+        # 全局主键生成策略（配合序列）
+      id-type: assign_id
+
+# OGG监控告警配置
+ogg:
+  alarm:
+    enable: true    # 是否开启告警
+    interval-seconds: 300    # 同一进程告警间隔（秒）
+    max-retry: 3            # 消息发送失败最大重试次数
+    retry:
+      cron: "0/10 * * * * ?"  # 每10秒重试待发送消息
+  monitor:
+    cron: "0 0/1 * * * ?"  # 每1分钟采集一次进程状态
+
+# 消息平台配置
+smsconfig:
+  user-field: usercode
+  channel-code: jyfy_xxpt_form
+
+springdoc:
+  api-docs:
+    enabled: false
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+  packages-to-scan: cc.ewell.oggstatusmonitor.controller  # 扫描的包路径
