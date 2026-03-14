@@ -29,6 +29,6 @@ public class OggMonitorJob {
     }
     @Scheduled(cron = "0 0 12 * * *")
     public void checkAlarmInterval() {
-        smsUniversalService.sendMsg("【ogg监控提醒】ogg监控系统运行中，无异常信息。如有疑问，请联系管理员！");
+        smsUniversalService.sendMsg("【OGG监控提醒】OGG监控系统运行中，无异常信息。如有疑问，请联系管理员！");
     }
 }

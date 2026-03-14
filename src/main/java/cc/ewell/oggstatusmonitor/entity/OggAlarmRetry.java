@@ -12,7 +12,7 @@ import java.util.Date;
 @KeySequence(value ="SEQ_OGG_ALARM_RETRY")
 public class OggAlarmRetry {
 
-    @TableId(value = "ID", type = IdType.ASSIGN_ID)
+    @TableId(value = "ID", type = IdType.INPUT)
     private Long id;
 
     @TableField("PROCESS_NAME")

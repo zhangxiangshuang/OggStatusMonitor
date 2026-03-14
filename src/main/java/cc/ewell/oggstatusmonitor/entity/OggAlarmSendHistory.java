@@ -10,7 +10,7 @@ import java.util.Date;
 @TableName("OGG_ALARM_SEND_HISTORY")
 @KeySequence("SEQ_OGG_ALARM_SEND_HISTORY")
 public class OggAlarmSendHistory {
-    @TableId(value = "ID", type = IdType.ASSIGN_ID)
+    @TableId(value = "ID", type = IdType.INPUT)
     private Long id;
 
     @TableField("MGR_ID")

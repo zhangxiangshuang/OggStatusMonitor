@@ -11,7 +11,7 @@ import java.util.Date;
 @TableName("OGG_ALARM_LATEST_SEND")
 @KeySequence("SEQ_OGG_ALARM_LATEST_SEND")
 public class OggAlarmLatestSend {
-    @TableId(value = "ID", type = IdType.ASSIGN_ID)
+    @TableId(value = "ID", type = IdType.INPUT)
     private Long id;
 
     @TableField("MGR_ID")

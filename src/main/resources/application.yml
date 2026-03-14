@@ -12,7 +12,6 @@ spring:
         idle-timeout: 60000
         max-lifetime: 1800000
         maximum-pool-size: 10
-        min-idle: 5
         connection-test-query: select 1 from dual
         # 开启连接测试
         validation-timeout: 3000
@@ -20,7 +19,7 @@ spring:
         keepalive-time: 300000  # 5 分钟保活一次
 mybatis-plus:
   configuration:
-    jdbc-type-for-null: NULL
+    jdbc-type-for-null: 'NULL'
   #  log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
       # 禁止全表更新/删除
     logic-delete-field: flag
@@ -30,7 +29,7 @@ mybatis-plus:
         # 指定数据库类型为ORACLE
       db-type: ORACLE
         # 全局主键生成策略（配合序列）
-      id-type: assign_id
+      id-type: input
 
 # OGG监控告警配置
 ogg:
