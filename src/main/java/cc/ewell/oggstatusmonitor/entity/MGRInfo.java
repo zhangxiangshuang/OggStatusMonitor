@@ -82,4 +82,10 @@ public class MGRInfo {
      */
     @TableField("inited_flag")
     private Boolean initedFlag;
+    /**
+     * 运行状态
+     *
+     */
+    @TableField("status")
+    private String status;
 }

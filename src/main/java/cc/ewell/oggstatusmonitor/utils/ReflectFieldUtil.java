@@ -21,7 +21,6 @@ public class ReflectFieldUtil {
             return field.get(entity);
         } catch (Exception e) {
             log.error("获取字段值异常,请检查字段是否配置正确，异常信息：{}", e.getMessage());
-            e.printStackTrace();
             return null;
         }
     }
@@ -68,7 +67,8 @@ public class ReflectFieldUtil {
             field.setAccessible(true);
             field.set(entity, value);
         } catch (Exception e) {
-            e.printStackTrace();
+            log.error("设置字段值异常,请检查字段是否配置正确，异常信息：{}", e.getMessage());
+            throw new RuntimeException(e);
         }
     }
 }

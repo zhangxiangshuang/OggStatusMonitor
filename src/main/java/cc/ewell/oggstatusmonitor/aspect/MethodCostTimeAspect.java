@@ -38,7 +38,7 @@ public class MethodCostTimeAspect {
         // 2. 记录开始时间
         long startTime = System.currentTimeMillis();
 
-        Object result = null;
+        Object result ;
         try {
             // 3. 执行原方法
             result = joinPoint.proceed();
@@ -52,9 +52,9 @@ public class MethodCostTimeAspect {
             long costTime = System.currentTimeMillis() - startTime;
             log.info("方法执行耗时统计 | 方法名：{} | 耗时：{} ms", methodName, costTime);
 
-            // 可选：如果耗时超过阈值（比如500ms），打印警告日志
-            if (costTime > 500) {
-                log.warn("方法执行耗时过长 | 方法名：{} | 耗时：{} ms（阈值：500ms）", methodName, costTime);
+            // 可选：如果耗时超过阈值（比如2000ms），打印警告日志
+            if (costTime > 2000) {
+                log.warn("方法执行耗时过长 | 方法名：{} | 耗时：{} ms（阈值：2000ms）", methodName, costTime);
             }
         }
     }

@@ -12,6 +12,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 
@@ -26,11 +29,6 @@ public class OggAlarmService {
     // 告警类型
     public static final String ALARM_TYPE_ABNORMAL = "异常";
     public static final String ALARM_TYPE_RECOVER = "恢复";
-
-
-    // 内存缓存：存储上一轮进程状态（key: mgrId_processName, value: processStatus）
-   // private final Map<String, String> lastProcessStatusCache = new ConcurrentHashMap<>();
-
     private final OggAlarmSendHistoryMapper sendHistoryMapper;
     private final OggAlarmLatestSendMapper latestSendMapper;
     private final OggAlarmRetryMapper alarmRetryMapper;
@@ -55,34 +53,6 @@ public class OggAlarmService {
     public boolean sendRecoverAlarm(String mgrId, String processName, String content) {
         return doSendAlarm(mgrId, processName, content, ALARM_TYPE_RECOVER);
     }
-
-    /**
-     * 获取进程上一次状态（从内存缓存读取）
-     */
- /*   public String getLastStatus(String mgrId, String processName) {
-        String cacheKey = mgrId + "_" + processName;
-        return lastProcessStatusCache.getOrDefault(cacheKey, "UNKNOWN");
-    }
-*/
-    /**
-     * 更新进程状态到内存缓存（替代原状态表）
-     */
-/*
-    public void updateProcessStatusCache(List<ProcessInfo> processList) {
-        if (CollectionUtils.isEmpty(processList)) {
-            return;
-        }
-        // 清空过期缓存（可选：防止缓存无限增大）
-        Set<String> currentKeys = new HashSet<>();
-        for (ProcessInfo process : processList) {
-            String cacheKey = process.getMgrId() + "_" + process.getProcessName();
-            currentKeys.add(cacheKey);
-            lastProcessStatusCache.put(cacheKey, process.getProcessStatus());
-        }
-        // 删除缓存中不存在的进程（已禁用/删除的）
-        lastProcessStatusCache.keySet().removeIf(key -> !currentKeys.contains(key));
-    }
-*/
 
     /**
      * 重试待发送消息

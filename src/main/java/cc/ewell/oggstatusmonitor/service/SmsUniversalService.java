@@ -9,7 +9,6 @@ import com.alibaba.fastjson2.TypeReference;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
@@ -23,212 +22,248 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * 通用短信发送服务
+ * 支持 GET/POST/FORM/JSON/XML 多种请求方式
+ * 支持动态渠道配置、占位符替换
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class SmsUniversalService {
-    @Autowired
-    private UserService userService;
-    @Autowired
-    private ReflectFieldUtil reflectFieldUtil ;
-    @Value("${smsconfig.user-field}")
-    private String configField;
-    @Value("${smsconfig.channel-code}")
-    private String channelCode;
+
+    private final UserService userService;
+    private final ReflectFieldUtil reflectFieldUtil;
+    private final SmsChannelMapper smsChannelMapper;
     private final RestTemplate restTemplate;
 
-    private final SmsChannelMapper smsChannelMapper;
+    /**
+     * 配置的用户字段（如 usercode）
+     */
+    @Value("${smsconfig.user-field}")
+    private String configField;
 
+    /**
+     * 默认短信渠道编码
+     */
+    @Value("${smsconfig.channel-code}")
+    private String channelCode;
 
-    public Map<String, Object> sendMsg(String conent){
-        Map<String, Object> result = new HashMap<>();
-        List<User> list = userService.getAllEnableUsers();
-        String fieldValueAsString = reflectFieldUtil.getFieldValueAsString(list, configField);
-        Map<String, Object> params = new HashMap<>();
-        params.put("toUserNos", fieldValueAsString); // 接收人编号
-        params.put("content", conent); // 消息内容
-        boolean send = this.send(channelCode, params);
-        result.put("sendSuccess", send);
-        result.put("toUserNos", fieldValueAsString);
+    /**
+     * 统一发送消息入口
+     * @param content 消息内容
+     * @return 发送结果
+     */
+    public Map<String, Object> sendMsg(String content) {
+        Map<String, Object> result = new HashMap<>(4);
+        try {
+            // 获取所有启用用户
+            List<User> userList = userService.getAllEnableUsers();
+            if (userList == null || userList.isEmpty()) {
+                log.warn("没有可用的接收用户");
+                result.put("sendSuccess", false);
+                result.put("msg", "无可用接收人");
+                return result;
+            }
+
+            // 获取用户编号字段
+            String userNos = reflectFieldUtil.getFieldValueAsString(userList, configField);
+            Map<String, Object> params = new HashMap<>(2);
+            params.put("toUserNos", userNos);
+            params.put("content", content);
+
+            // 发送
+            boolean success = send(channelCode, params);
+            result.put("sendSuccess", success);
+            result.put("toUserNos", userNos);
+            result.put("content", content);
+            log.info("短信发送完成，结果：{}，接收人：{}", success, userNos);
+        } catch (Exception e) {
+            log.error("短信发送全局异常", e);
+            result.put("sendSuccess", false);
+            result.put("error", e.getMessage());
+        }
         return result;
     }
 
-
+    /**
+     * 根据渠道发送消息
+     * @param channelCode 渠道编码
+     * @param params 动态参数
+     * @return 是否发送成功
+     */
     public boolean send(String channelCode, Map<String, Object> params) {
-        // 1.查询渠道
-        SmsChannel channel = smsChannelMapper.selectOne(
-                new LambdaQueryWrapper<SmsChannel>()
-                        .eq(SmsChannel::getChannelCode, channelCode)
-                        .eq(SmsChannel::getStatus, 1)
-        );
+        // 查询有效渠道
+        SmsChannel channel = smsChannelMapper.selectOne(new LambdaQueryWrapper<SmsChannel>()
+                .eq(SmsChannel::getChannelCode, channelCode)
+                .eq(SmsChannel::getStatus, 1));
+
         if (channel == null) {
-            log.error("渠道不存在或已禁用：{}", channelCode);
-            throw new RuntimeException("渠道不存在或已禁用");
+            log.error("短信渠道不存在或已禁用：{}", channelCode);
+            return false;
         }
 
         try {
-            // 2.解析头和参数
-            Map<String, String> headerMap = JSON.parseObject(channel.getHeaderParams(),
-                    new TypeReference<Map<String, String>>() {
-                    });
-            Map<String, Object> paramMap = JSON.parseObject(channel.getRequestParams(),
-                    new TypeReference<Map<String, Object>>() {
-                    });
-            // 3.替换占位符 ${key}
-            String url = replace(channel.getReqUrl(), params);
+            // 解析头部和请求参数
+            Map<String, String> headerMap = JSON.parseObject(channel.getHeaderParams(), new TypeReference<Map<String, String>>() {});
+            Map<String, Object> paramMap = JSON.parseObject(channel.getRequestParams(), new TypeReference<Map<String, Object>>() {});
+
+            // 替换 ${key} 占位符
+            String url = replacePlaceHolder(channel.getReqUrl(), params);
             replaceMapValue(paramMap, params);
-            // 4.headers
+
+            // 请求头
             HttpHeaders headers = new HttpHeaders();
             if (headerMap != null) {
                 headerMap.forEach(headers::set);
             }
+
+            // Content-Type
             String contentType = channel.getContentType().toLowerCase();
-            switch (contentType) {
-                case "json":
-                    headers.setContentType(MediaType.APPLICATION_JSON);
-                    break;
-                case "xml":
-                    headers.setContentType(MediaType.TEXT_XML);
-                    break;
-                default:
-                    headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
-            }
+            setContentType(headers, contentType);
 
-            // 5.构建请求体
-            Object body = buildBody(contentType, paramMap);
+            // 请求体
+            Object body = buildRequestBody(contentType, paramMap);
             HttpEntity<Object> requestEntity = new HttpEntity<>(body, headers);
-            String method = channel.getReqMethod().toUpperCase();
-            String resp;
-            if ("GET".equals(method)) {
-                UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(url);
-                paramMap.forEach((k, v) -> builder.queryParam(k, v));
-                String getUrl = builder.toUriString();
-                log.info("GET请求URL: {}", getUrl);
-                try {
-                    ResponseEntity<byte[]> getResp = restTemplate.exchange(getUrl, HttpMethod.GET, new HttpEntity<>(headers), byte[].class);
-                    byte[] getBody = getResp.getBody();
-                    resp = getBody != null ? new String(getBody, StandardCharsets.UTF_8) : "";
-                    log.info("GET响应状态码: {}", getResp.getStatusCode());
-                    log.info("GET响应体: {}", resp);
-                } catch (Exception e) {
-                    log.error("GET请求失败: {}", e.getMessage(), e);
-                    throw e;
-                }
-            } else {
-                log.info("请求 URL: {}", url);
-                log.info("请求参数: {}", paramMap);
-                log.info("请求体: {}", body);
-                ResponseEntity<byte[]> responseEntity = restTemplate.exchange(url, HttpMethod.POST, requestEntity, byte[].class);
-                // 判空处理：避免 responseEntity.getBody() 为 null 时抛出异常
-                byte[] responseBody = responseEntity.getBody();
-                if (responseBody != null) {
-                    resp = new String(responseBody, StandardCharsets.UTF_8);
-                    log.info("原始响应体: {}", resp);
-                } else {
-                    log.warn("响应体为空，状态码: {}", responseEntity.getStatusCode());
-                    resp = ""; // 设置默认值或根据业务逻辑处理
-                }
-                log.info("响应状态码: {}", responseEntity.getStatusCode());
-                log.info("最终响应体: {}", resp);
+            String resp = null;
 
-                // resp = restTemplate.exchange(url, HttpMethod.POST, requestEntity, String.class).getBody();
+            // 请求方式
+            if (HttpMethod.GET.name().equalsIgnoreCase(channel.getReqMethod())) {
+                resp = sendGet(url, headers, paramMap);
+            } else {
+                resp = sendPost(url, requestEntity);
             }
-            log.info("发送短信渠道：{}，参数：{}，响应：{}", channelCode, paramMap, resp);
-            // 6.判断成功
+
+            log.info("短信发送完成 | 渠道：{} | 响应：{}", channelCode, resp);
             return isSuccess(resp, channel.getSuccessValue());
 
         } catch (Exception e) {
-            log.error("请求失败， 异常信息: {}", e.getMessage(), e);
-            e.printStackTrace();
+            log.error("短信发送异常 | 渠道：{}", channelCode, e);
             return false;
         }
     }
 
-    private Object buildBody(String contentType, Map<String, Object> paramMap) throws Exception {
+    /**
+     * 发送GET请求
+     */
+    private String sendGet(String url, HttpHeaders headers, Map<String, Object> paramMap) {
+        UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(url);
+        paramMap.forEach((k, v) -> builder.queryParam(k, v));
+        String getUrl = builder.toUriString();
+
+        log.info("GET 请求：{}", getUrl);
+        try {
+            ResponseEntity<byte[]> response = restTemplate.exchange(getUrl, HttpMethod.GET, new HttpEntity<>(headers), byte[].class);
+            return response.getBody() == null ? "" : new String(response.getBody(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            log.error("GET 请求失败", e);
+            throw e;
+        }
+    }
+
+    /**
+     * 发送POST请求
+     */
+    private String sendPost(String url, HttpEntity<Object> requestEntity) {
+        log.info("POST 请求：{}", url);
+        try {
+            ResponseEntity<byte[]> response = restTemplate.exchange(url, HttpMethod.POST, requestEntity, byte[].class);
+            return response.getBody() == null ? "" : new String(response.getBody(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            log.error("POST 请求失败", e);
+            throw e;
+        }
+    }
+
+    /**
+     * 设置请求类型
+     */
+    private void setContentType(HttpHeaders headers, String contentType) {
+        switch (contentType) {
+            case "json":
+                headers.setContentType(MediaType.APPLICATION_JSON);
+                break;
+            case "xml":
+                headers.setContentType(MediaType.TEXT_XML);
+                break;
+            default:
+                headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
+        }
+    }
+
+    /**
+     * 构建请求体
+     */
+    private Object buildRequestBody(String contentType, Map<String, Object> paramMap) throws Exception {
         if ("json".equals(contentType)) {
             return paramMap;
         }
 
-
         if ("xml".equals(contentType)) {
-            // 方案1：手动构建XML（推荐，无多余标签，可控性强）
-            StringBuilder xmlBuilder = new StringBuilder();
-            // 遍历Map（此时paramMap中应该只有一个核心节点，比如MtPacket）
+            StringBuilder xml = new StringBuilder();
             for (Map.Entry<String, Object> entry : paramMap.entrySet()) {
-                String rootNode = entry.getKey(); // 比如 "MtPacket"
-                Object rootValue = entry.getValue();
-                // 生成根节点开始标签
-                xmlBuilder.append("<").append(rootNode).append(">");
-                // 递归生成子节点（rootValue应为嵌套Map）
-                if (rootValue instanceof Map) {
-                    buildXmlNodes((Map<String, Object>) rootValue, xmlBuilder);
+                xml.append("<").append(entry.getKey()).append(">");
+                if (entry.getValue() instanceof Map) {
+                    buildXmlNodes((Map<String, Object>) entry.getValue(), xml);
                 }
-                // 生成根节点结束标签
-                xmlBuilder.append("</").append(rootNode).append(">");
+                xml.append("</").append(entry.getKey()).append(">");
             }
-
-            return xmlBuilder.toString();
+            return xml.toString();
         }
 
-        // form
+        // form 表单
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         paramMap.forEach((k, v) -> form.add(k, String.valueOf(v)));
         return form;
     }
-// 递归构建XML子节点的辅助方法
-    private void buildXmlNodes(Map<String, Object> map, StringBuilder xmlBuilder) {
+
+    /**
+     * 递归构建XML节点
+     */
+    private void buildXmlNodes(Map<String, Object> map, StringBuilder xml) {
         for (Map.Entry<String, Object> entry : map.entrySet()) {
-            String nodeName = entry.getKey();
-            Object nodeValue = entry.getValue();
-            // 开始标签
-            xmlBuilder.append("<").append(nodeName).append(">");
-            // 处理值：如果是Map则递归，否则直接拼接值
-            if (nodeValue instanceof Map) {
-                buildXmlNodes((Map<String, Object>) nodeValue, xmlBuilder);
+            xml.append("<").append(entry.getKey()).append(">");
+            if (entry.getValue() instanceof Map) {
+                buildXmlNodes((Map<String, Object>) entry.getValue(), xml);
             } else {
-                // 空值处理
-                xmlBuilder.append(nodeValue == null ? "" : nodeValue);
+                xml.append(entry.getValue() == null ? "" : entry.getValue());
             }
-            // 结束标签
-            xmlBuilder.append("</").append(nodeName).append(">");
+            xml.append("</").append(entry.getKey()).append(">");
         }
     }
 
-    private String replace(String str, Map<String, Object> params) {
-        if (str == null) return null;
+    /**
+     * 替换 ${key} 占位符
+     */
+    private String replacePlaceHolder(String str, Map<String, Object> params) {
+        if (str == null || params == null) return str;
         String result = str;
-        for (Map.Entry<String, Object> e : params.entrySet()) {
-            String placeholder = "${" + e.getKey() + "}";
-            if (result.contains(placeholder)) {
-                String value = e.getValue() == null ? "" : String.valueOf(e.getValue());
-                result = result.replace(placeholder, value); // 非正则替换
-            }
+        for (Map.Entry<String, Object> entry : params.entrySet()) {
+            String key = "${" + entry.getKey() + "}";
+            String value = entry.getValue() == null ? "" : String.valueOf(entry.getValue());
+            result = result.replace(key, value);
         }
         return result;
     }
 
+    /**
+     * 递归替换Map中的占位符
+     */
     private void replaceMapValue(Map<String, Object> map, Map<String, Object> params) {
-        for (Map.Entry<String, Object> e : map.entrySet()) {
-            if (e.getValue() instanceof String) {
-                map.put(e.getKey(), replace((String) e.getValue(), params));
-            } else if (e.getValue() instanceof Map) {
-                // 递归处理嵌套的 Map
-                replaceMapValue((Map<String, Object>) e.getValue(), params);
+        if (map == null || params == null) return;
+        for (Map.Entry<String, Object> entry : map.entrySet()) {
+            if (entry.getValue() instanceof String) {
+                map.put(entry.getKey(), replacePlaceHolder((String) entry.getValue(), params));
+            } else if (entry.getValue() instanceof Map) {
+                replaceMapValue((Map<String, Object>) entry.getValue(), params);
             }
         }
     }
 
-
-    private boolean isSuccess(String resp, String value) {
-        if (resp == null || resp.isEmpty() || value == null) return false;
-       // try {
-         //   Map<String, Object> res = JSON.parseObject(resp);
-         //   Object respValue = res.get(key);
-      //      return respValue != null && value.equals(String.valueOf(respValue));
-      //  } catch (Exception e) {
-            // 非JSON响应，判断是否包含目标值
-       //     return resp.contains(value);
-      //  }
-        return resp.contains(value);
+    /**
+     * 判断响应是否成功
+     */
+    private boolean isSuccess(String resp, String successValue) {
+        return resp != null && successValue != null && resp.contains(successValue);
     }
 }
